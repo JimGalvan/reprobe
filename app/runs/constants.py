@@ -7,3 +7,14 @@ MAX_COMPLETED_FRAME_COUNT = 6
 MAX_LIVE_MESSAGE_EVENT_COUNT = 600
 DEFAULT_FOLLOW_UP_WINDOW_SECONDS = 300
 MAX_LISTED_RUNS = 50
+ASSET_HOSTS = [
+    "cdn.jsdelivr.net",
+    "unpkg.com",
+    "cdnjs.cloudflare.com",
+    "cdn.tailwindcss.com",
+    "code.jquery.com",
+    "ajax.googleapis.com",
+    "fonts.googleapis.com",
+    "fonts.gstatic.com",
+    "esm.sh",
+]

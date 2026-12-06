@@ -10,12 +10,27 @@ from typing import Any
 from urllib.parse import urlsplit
 from uuid import UUID
 
+from navgent import (
+    BrowserControlAppliedEvent,
+    MouseUpAction,
+    SessionNotReadyForFollowUpError,
+    SessionNotWaitingForInputError,
+    SessionStatusEvent,
+)
+from navgent import (
+    SensitiveInputNotPendingError as SessionSensitiveInputNotPendingError,
+)
 from starlette.datastructures import UploadFile
 
 from app.clock import utc_now
-from app.config import DATABASE_PATH, read_agent_settings
+from app.config import DATABASE_PATH, read_evidence_model
 from app.credentials.exceptions import CredentialNotFoundError
 from app.credentials.service import CredentialService
+from app.reproduction.evidence import (
+    ReproBrief,
+    analyze_evidence,
+    build_reproduction_task,
+)
 from app.runs import constants
 from app.runs.annotated_export import AnnotatedRecordingExporter
 from app.runs.annotations import AnnotationTrack, annotation_tracks
@@ -44,17 +59,6 @@ from app.runs.schemas import (
     RunVerdict,
     StoredBugReport,
 )
-from navgent import (
-    BrowserControlAppliedEvent,
-    MouseUpAction,
-    SessionNotReadyForFollowUpError,
-    SessionNotWaitingForInputError,
-    SessionStatusEvent,
-)
-from navgent import (
-    SensitiveInputNotPendingError as SessionSensitiveInputNotPendingError,
-)
-from navgent.evidence import ReproBrief, analyze_evidence, build_reproduction_task
 
 
 class RunManager:
@@ -226,7 +230,7 @@ class RunManager:
                 else:
                     if report.video_path is not None:
                         await asyncio.to_thread(validate_video, report.video_path)
-                    analysis = await analyze_evidence(report, read_agent_settings(run.thread_id))
+                    analysis = await analyze_evidence(report, read_evidence_model())
                     brief = ReproBrief.model_validate(analysis.brief.model_dump())
                     await asyncio.to_thread(self._evidence.save_analysis, run, analysis)
                 task = build_reproduction_task(report, brief)
@@ -411,24 +415,25 @@ class RunManager:
                         return
                     await self._set_status(context, status)
                     continue
+                event_type = RunEventUtils.event_type(event)
                 payload = RunEventUtils.payload(event)
-                if event.event_type == "reproduction.verdict":
+                if event_type == "reproduction.verdict":
                     context.run.reported_verdict = RunVerdict.model_validate(payload)
                     context.run.updated_at = utc_now()
-                elif event.event_type == "run.completed":
+                elif event_type == "run.completed":
                     context.run.final_output = event.output
                     context.run.follow_up_expires_at = utc_now() + timedelta(seconds=self._follow_up_window_seconds)
                     payload["follow_up_expires_at"] = context.run.follow_up_expires_at.isoformat()
-                elif event.event_type == "run.failed":
+                elif event_type == "run.failed":
                     context.run.error = event.error
                     context.run.follow_up_expires_at = None
-                elif event.event_type == "run.cancelled":
+                elif event_type == "run.cancelled":
                     context.run.follow_up_expires_at = None
-                elif event.event_type == "sensitive_input.required":
+                elif event_type == "sensitive_input.required":
                     context.sensitive_input_request_id = event.request_id
-                elif event.event_type in {"sensitive_input.received", "sensitive_input.cancelled"}:
+                elif event_type in {"sensitive_input.received", "sensitive_input.cancelled"}:
                     context.sensitive_input_request_id = None
-                await self._publish(context, event.event_type, payload, persist=event.event_type != "agent.message.delta")
+                await self._publish(context, event_type, payload, persist=event_type != "agent.message.delta")
         except Exception as exception:
             context.run.error = str(exception)
             context.run.follow_up_expires_at = None

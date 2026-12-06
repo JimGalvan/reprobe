@@ -10,6 +10,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi import Request
+from navgent.events import RunFailedEvent, SessionStatusEvent
 from starlette.websockets import WebSocketDisconnect
 
 from app.auth.sessions import is_local_request
@@ -17,7 +18,6 @@ from app.runs.sandbox import SandboxController, SandboxError
 from app.server import routes
 from app.tests.test_application import FakeSession
 from app.tests.test_application import client as client
-from navgent.events import RunFailedEvent, SessionStatusEvent
 
 
 def controller(tmp_path, mode="ok"):
@@ -152,7 +152,7 @@ def test_runtime_constructs_remote_agent_settings(monkeypatch, tmp_path):
     monkeypatch.setattr("app.runs.runtime.BrowserAgentSession", lambda settings, **kw: captured.append(settings))
     build_agent_runtime(uuid4(), None, tmp_path, browser_ws_endpoint="ws://127.0.0.1:31000/", allowed_hosts=("target.example.test",))
     assert captured[0].browser_ws_endpoint == "ws://127.0.0.1:31000/"
-    assert captured[0].allowed_hosts == ("target.example.test",)
+    assert captured[0].allowed_hosts == ["target.example.test"]
     assert captured[0].recording_dir == tmp_path
 
 
@@ -222,7 +222,7 @@ def test_invalid_controller_endpoint_fails_closed_and_stops(client, monkeypatch,
 
 
 def test_cancel_during_sandbox_start_never_launches_agent(client, monkeypatch, tmp_path):
-    from navgent.evidence import Assertion, ReproBrief, ReproStep
+    from app.reproduction.evidence import Assertion, ReproBrief, ReproStep
     connection, _, manager = client
     remote, log = controller(tmp_path)
     script = tmp_path / "sandboxctl.py"

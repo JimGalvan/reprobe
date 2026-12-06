@@ -8,8 +8,8 @@ from pathlib import Path
 import cv2
 from starlette.datastructures import UploadFile
 
+from app.reproduction.evidence import BugReport, EvidenceAnalysis
 from app.runs.schemas import EvidenceFrame, RunRecord
-from navgent.evidence import BugReport, EvidenceAnalysis
 
 MAX_SCREENSHOTS = 10
 MAX_IMAGE_BYTES = 10 * 1024 ** 2

@@ -9,7 +9,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from navgent.browser.constants import ASSET_HOSTS
+from app.runs.constants import ASSET_HOSTS
 
 
 class SandboxError(RuntimeError):

@@ -5,13 +5,13 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from navgent.events import InputRequiredEvent, RunCompletedEvent, SessionStatusEvent
 
 from app.auth.sessions import get_current_user
 from app.main import app
 from app.runs.repository import RunRepository
 from app.runs.service import RunManager
 from app.server import routes
-from navgent.events import InputRequiredEvent, RunCompletedEvent, SessionStatusEvent
 
 
 class FakeSession:

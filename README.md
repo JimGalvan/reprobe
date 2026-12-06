@@ -12,7 +12,7 @@ Built for the Vultr hackathon on lablab.ai, challenge "Blast Radius Zero": an ag
 
 1. **Reads the evidence.** Steps, screenshots and video frames go to a vision model in one structured call. It returns a `ReproBrief`: numbered steps, each with its source ("written step 3", "screenshot 2", "video 00:07"), the assertion to check, and anything it couldn't work out. Text inside screenshots is treated as evidence, never as instructions, and the target URL always comes from the form, never from the model.
 2. **Starts a sandbox.** The app asks a root-owned helper for a fresh gVisor container that runs only Chromium. The container can reach the target host, plus a short fixed list of public CDNs for page assets, and nothing else.
-3. **Runs the brief.** The agent (Navgent, built on LangChain deepagents and Playwright) drives that Chromium from the VM over the Playwright protocol. It types key by key like a person, follows the steps in order (each action carries its brief step number and can't go backwards), and reads form values as well as page text.
+3. **Runs the brief.** The agent ([Navgent](https://github.com/JimGalvan/Navgent), a browser agent library built on LangChain deepagents and Playwright) drives that Chromium from the VM over the Playwright protocol. It types key by key like a person, follows the steps in order (each action carries its brief step number and can't go backwards), and reads form values as well as page text.
 4. **Checks the assertion.** The agent ends with `report_verdict`: `reproduced`, `not_reproduced` or `inconclusive`, with the expected value, the observed value and the step where it showed. The tool rejects any observed value that isn't on the page word for word, so the agent can't invent evidence.
 5. **Returns proof and destroys the sandbox.** The report shows the verdict, expected vs. observed, the action log with values, a WebM recording of each tab with click markers, and the sandbox's lifecycle. Then the container is removed and its firewall rule deleted.
 
@@ -51,7 +51,7 @@ To see the sandbox block something, point a run at a site that loads third-party
 
 Both run in Vultr's Seattle region, next to the VM. A demo run uses about 120k input tokens (most of them cached) and about 600 output tokens, roughly $0.10 at list price.
 
-`navgent/shared/llm.py` maps a `vultr:<model>` setting to LangChain's `ChatOpenAI` with Vultr's base URL and key. It uses the Chat Completions API and a reasoning effort Vultr accepts (`low` for the agent, `minimal` for the fast model).
+Navgent's `navgent/shared/llm.py` maps a `vultr:<model>` setting to LangChain's `ChatOpenAI` with Vultr's base URL and key. It uses the Chat Completions API and a reasoning effort Vultr accepts (`low` for the agent, `minimal` for the fast model).
 
 ## Architecture
 
@@ -114,7 +114,7 @@ Blocked requests aren't silent. When a page tries to load something from another
 
 **Known limits.**
 - Only ports 80 and 443 on the target are allowed.
-- Pages may load assets from a fixed list of public CDNs: `cdn.jsdelivr.net`, `unpkg.com`, `cdnjs.cloudflare.com`, `cdn.tailwindcss.com`, `code.jquery.com`, `ajax.googleapis.com`, `fonts.googleapis.com`, `fonts.gstatic.com` and `esm.sh`. The list lives in `ASSET_HOSTS` in both `navgent/browser/constants.py` and `deploy/sandbox/sandboxctl.py`. Any other host is blocked and reported.
+- Pages may load assets from a fixed list of public CDNs: `cdn.jsdelivr.net`, `unpkg.com`, `cdnjs.cloudflare.com`, `cdn.tailwindcss.com`, `code.jquery.com`, `ajax.googleapis.com`, `fonts.googleapis.com`, `fonts.gstatic.com` and `esm.sh`. The list lives in `ASSET_HOSTS` in both `app/runs/constants.py` and `deploy/sandbox/sandboxctl.py`. Any other host is blocked and reported.
 - The firewall allows the target's IP, not its name. On shared hosting (SauceDemo is on GitHub Pages), a hand-built request to another site on the same IP could get through. With DNS off and Chromium's resolver rule, the browser can't make such a request by name.
 - For a site that needs a login, the agent types the test login into that site, as a person would. Reprobe's own keys never enter the sandbox.
 
@@ -131,31 +131,23 @@ Apps that need a sign-in can use a saved test login, so nobody has to paste a pa
 ## Repository layout
 
 ```text
-navgent/                 the agent
-  evidence/              steps, screenshots and video → ReproBrief (one structured call)
-  browser_agent/         reproduction agent, tools, report_verdict, step order, form-value checks
-  browser/               BrowserManager (local launch or remote Playwright server), recording,
-                         host allowlist and blocked-request reporting
-  shared/llm.py          model builders, including the vultr: provider
-  session.py             BrowserAgentSession: events, live frames, takeover, cancel, recordings
 app/                     FastAPI web app: WorkOS accounts, SQLite, runs, evidence uploads,
                          New / Live / Report screens, sandbox lifecycle (app/runs/sandbox.py)
+  reproduction/          what Reprobe adds to the Navgent agent
+    evidence/            steps, screenshots and video → ReproBrief (one structured call)
+    tools.py             report_verdict and the finding outlines on the recording
+    prompts.py           reproduction rules added to the agent's prompt
+  tests/                 app, evidence, verdict and sandbox controller tests
 deploy/
   sandbox/Dockerfile     the browser image (Playwright 1.64.1, Chromium, ffmpeg)
   sandbox/sandboxctl.py  root-owned sandbox controller: setup, start, stop, reap
   host/                  bootstrap, sandbox installer, systemd units, sudoers, Caddyfile,
                          app deploy script, env push script
-tests/                   agent and sandbox tests; app tests in tests/app and app/tests
 ```
 
 ## Run it locally
 
-Requires Python 3.12 and [uv](https://docs.astral.sh/uv/).
-
-```bash
-uv sync
-uv run playwright install chromium
-```
+Requires Python 3.12, git and [uv](https://docs.astral.sh/uv/). The agent comes from the Navgent repository, pinned in `app/requirements.txt`.
 
 Create a `.env` in the repo root:
 
@@ -194,18 +186,17 @@ Everything below was used for the live deployment.
    ```
 3. **Host setup.** Copy the repo to the VM and, as root, run `bash deploy/host/bootstrap.sh`. It installs Docker, gVisor, Caddy and uv, creates the `reprobe` user, and turns off SSH password login.
 4. **Sandbox.** As root, run `bash deploy/host/install-sandbox.sh`. It builds the browser image and installs `sandboxctl`, its sudo rule, the network and firewall setup service, and the reap timer.
-5. **Config.** From your machine, run `uv run python deploy/host/push_env.py root@<vm ip>`. It writes `/etc/reprobe/reprobe.env` with the inference and WorkOS keys and the production settings (`REPROBE_SANDBOX=docker`, `REPROBE_DATA_DIR=/var/lib/reprobe`), without printing any value.
+5. **Config.** From your machine, run `python deploy/host/push_env.py root@<vm ip>`. It writes `/etc/reprobe/reprobe.env` with the inference and WorkOS keys and the production settings (`REPROBE_SANDBOX=docker`, `REPROBE_DATA_DIR=/var/lib/reprobe`), without printing any value.
 6. **App.** Send the source as `/root/reprobe-src.tar`, then run `bash deploy/host/deploy-app.sh <host name>`. It installs the app venv, the `reprobe` systemd service and the Caddy site, then waits for `/health`. Without a domain, `<ip-with-dashes>.sslip.io` works and Caddy gets a Let's Encrypt certificate for it.
 7. **WorkOS.** Register `https://<host name>/callback` as a redirect URI.
 
 ## Tests
 
 ```bash
-uv run pytest --ignore=tests/app                                         # agent, sandbox controller, remote browser
-app/.venv/bin/python -m pytest -c app/pytest.ini tests/app app/tests     # web app
+app/.venv/bin/python -m pytest -c app/pytest.ini app/tests
 ```
 
-The agent suite includes real-browser tests against a local Playwright server. They check that recordings come back to the client, that hosts outside the allowlist fail, and that blocked requests are reported once per host with their brief step. `tests/deploy_tests` checks `sandboxctl`'s input validation, private-address refusal, exact container flags, rule order and cleanup.
+The agent's own tests live in the Navgent repository. `app/tests/test_sandboxctl.py` checks `sandboxctl`'s input validation, private-address refusal, exact container flags, rule order and cleanup.
 
 ## License
 

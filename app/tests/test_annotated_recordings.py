@@ -244,14 +244,10 @@ def test_annotation_and_export_endpoints_are_owner_only_and_survive_reload(clien
 def test_public_session_events_and_recording_metadata_are_saved(client, monkeypatch):
     import time
 
-    from app.tests.test_application import FakeSession
-    from navgent import (
-        BrowserClickEvent,
-        Recording,
-        ReproductionFindingEvent,
-        ReproductionVerdictEvent,
-    )
+    from navgent import BrowserClickEvent, CustomEvent, Recording
     from navgent.events import RunCompletedEvent, SessionStatusEvent
+
+    from app.tests.test_application import FakeSession
 
     connection, _, manager = client
 
@@ -263,9 +259,13 @@ def test_public_session_events_and_recording_metadata_are_saved(client, monkeypa
             self.recordings = []
 
         async def start(self, task):
-            for item in [SessionStatusEvent("running"), BrowserClickEvent(**click()),
-                         ReproductionVerdictEvent("reproduced", "$30", "$42", 3, "Mismatch", verdict_id="current"),
-                         ReproductionFindingEvent(**finding()), RunCompletedEvent("Compared the total."),
+            clicked = click()
+            clicked["step"] = clicked.pop("brief_step")
+            for item in [SessionStatusEvent("running"), BrowserClickEvent(**clicked),
+                         CustomEvent("reproduction.verdict", dict(
+                             verdict="reproduced", expected="$30", observed="$42", step_number=3, reason="Mismatch",
+                             verdict_id="current")),
+                         CustomEvent("reproduction.finding", finding()), RunCompletedEvent("Compared the total."),
                          SessionStatusEvent("ready_for_follow_up")]:
                 await self.queue.put(item)
 

@@ -2,10 +2,10 @@ from dataclasses import asdict, fields
 from datetime import datetime
 from typing import Any
 
-from app.runs.schemas import BrowserControlEvent
 from navgent import (
     AgentEvent,
     ClickAction,
+    CustomEvent,
     KeyAction,
     MouseDownAction,
     MouseUpAction,
@@ -13,12 +13,25 @@ from navgent import (
     TextAction,
 )
 
+from app.runs.schemas import BrowserControlEvent
+
+RENAMED_EVENT_TYPES = {"browser.request_blocked": "sandbox.request_blocked"}
+
 
 class RunEventUtils:
     @staticmethod
+    def event_type(event: AgentEvent) -> str:
+        return RENAMED_EVENT_TYPES.get(event.event_type, event.event_type)
+
+    @staticmethod
     def payload(event: AgentEvent) -> dict[str, Any]:
-        payload = asdict(event)
-        payload.pop("event_type")
+        if isinstance(event, CustomEvent):
+            payload = dict(event.payload)
+        else:
+            payload = asdict(event)
+            payload.pop("event_type")
+        if "step" in payload:
+            payload["brief_step"] = payload.pop("step")
         return RunEventUtils.json_safe(payload)
 
     @staticmethod

@@ -6,6 +6,12 @@ from typing import Any, Literal
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
+from navgent import (
+    CONTROL_KEYS,
+    MAX_CONTROL_SCROLL_PIXELS,
+    VIEWPORT_HEIGHT,
+    VIEWPORT_WIDTH,
+)
 from pydantic import (
     BaseModel,
     Field,
@@ -17,13 +23,7 @@ from pydantic import (
 )
 
 from app.clock import utc_now
-from navgent import (
-    CONTROL_KEYS,
-    MAX_CONTROL_SCROLL_PIXELS,
-    VIEWPORT_HEIGHT,
-    VIEWPORT_WIDTH,
-    Verdict,
-)
+from app.reproduction.verdict import Verdict
 
 
 class RunStatus(StrEnum):

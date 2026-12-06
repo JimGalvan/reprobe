@@ -3,11 +3,14 @@ from dataclasses import replace
 from pathlib import Path
 from uuid import UUID
 
+from navgent import BrowserAgentSession
+
 from app.config import read_agent_settings
 from app.credentials.agent_provider import CredentialServiceProvider
 from app.credentials.service import CredentialService
+from app.reproduction.prompts import REPRODUCTION_PROMPT
+from app.reproduction.tools import build_reproduction_tools
 from app.runs import constants
-from navgent import BrowserAgentSession
 
 logging.getLogger("dotenv.main").setLevel(logging.ERROR)
 
@@ -32,8 +35,8 @@ def build_agent_runtime(
         max_runtime_seconds=max_runtime_seconds,
         sensitive_input_window_seconds=sensitive_input_window_seconds,
         browser_ws_endpoint=browser_ws_endpoint,
-        allowed_hosts=allowed_hosts,
-        asset_hosts=asset_hosts,
+        allowed_hosts=list(allowed_hosts),
+        asset_hosts=list(asset_hosts),
     )
     if headless is not None:
         settings = replace(settings, headless=headless)
@@ -46,5 +49,6 @@ def build_agent_runtime(
         settings = replace(settings, trace_path=None, credential_host=credential_host)
         credential_provider = CredentialServiceProvider(credential_service, user_id, credential_ids, credential_host)
     return BrowserAgentSession(
-        settings, credential_provider=credential_provider, selected_credential_ids=credential_ids,
+        settings, credential_provider=credential_provider, selected_credential_ids=list(credential_ids),
+        extra_tools=build_reproduction_tools, extra_prompt=REPRODUCTION_PROMPT,
     )

@@ -11,6 +11,13 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from navgent.browser.models import Bounds, Element
+from navgent.browser.payment_detection_result import PaymentDetectionResult
+from navgent.browser_agent.context import AgentContext
+from navgent.browser_agent.tools import build_browser_tools
+from navgent.events import RunCompletedEvent, SessionStatusEvent
+from navgent.redaction import SecretRedactor
+from navgent.settings import AgentSettings
 
 from app.auth.sessions import get_current_user
 from app.credentials.agent_provider import CredentialServiceProvider
@@ -25,22 +32,23 @@ from app.credentials.exceptions import (
 from app.credentials.repository import CredentialRepository
 from app.credentials.service import CredentialService
 from app.main import app
+from app.reproduction.evidence.models import (
+    Assertion,
+    EvidenceAnalysis,
+    ReproBrief,
+    ReproStep,
+)
 from app.runs.repository import RunRepository
 from app.runs.runtime import build_agent_runtime
 from app.runs.sandbox import SandboxController
 from app.runs.service import RunManager
 from app.server import routes
-from navgent.browser.models import Bounds, Element
-from navgent.browser_agent.tools import build_browser_tools
-from navgent.events import RunCompletedEvent, SessionStatusEvent
-from navgent.evidence.models import Assertion, EvidenceAnalysis, ReproBrief, ReproStep
-from navgent.settings import AgentSettings
 
 
 class CredentialSession:
     recording_paths = ()
 
-    def __init__(self, settings, *, credential_provider, selected_credential_ids):
+    def __init__(self, settings, *, credential_provider, selected_credential_ids, **options):
         self.settings = settings
         self.provider = credential_provider
         self.selected_ids = selected_credential_ids
@@ -181,7 +189,7 @@ def test_multipart_selection_reaches_runtime_and_reruns(client, caplog):
     assert run["status"] == "succeeded"
     assert run["credential_ids"] == [selected["id"]]
     session = client.sessions[0]
-    assert session.selected_ids == (UUID(selected["id"]),)
+    assert session.selected_ids == [UUID(selected["id"])]
     metadata = asyncio.run(session.provider.list_selected())
     offered_ids = []
     for item in metadata:
@@ -275,6 +283,10 @@ def test_credential_values_reach_only_the_browser_fill(client, monkeypatch, capl
     class Browser:
         current_hostname = "staging.example.test"
         page = SimpleNamespace(url="https://staging.example.test")
+        redactor = SecretRedactor()
+        current_step = None
+        lock = asyncio.Lock()
+        payment_detection_result = PaymentDetectionResult()
 
         def get_stored_element(self, index):
             return Element(index, "password", "input", "Password", "type=password", 0, 0, bounds)
@@ -292,10 +304,11 @@ def test_credential_values_reach_only_the_browser_fill(client, monkeypatch, capl
             return []
 
     monkeypatch.setattr("navgent.browser_agent.tools.publish_custom_event", lambda kind, payload: events.append((kind, payload)))
+    runtime = SimpleNamespace(context=AgentContext(), state={"messages": []})
     tools = {}
     for tool in build_browser_tools(Browser(), provider):
         tools[tool.name] = tool.coroutine
-    result = asyncio.run(tools["execute_steps"](reason="Sign in with the saved account", brief_step=1, steps=[{
+    result = asyncio.run(tools["execute_steps"](reason="Sign in with the saved account", step=1, runtime=runtime, steps=[{
         "action": "fill_credential", "credential_id": str(credential_id), "field": "password", "element_index": 1,
     }]))
     assert json.loads(result)["ok"] is True
@@ -310,7 +323,7 @@ def test_credential_values_reach_only_the_browser_fill(client, monkeypatch, capl
         raise ValueError("payload contains test-password")
 
     monkeypatch.setattr(client.service, "resolve_for_domain", unreadable)
-    failed = asyncio.run(tools["execute_steps"](reason="Sign in with the saved account", brief_step=1, steps=[{
+    failed = asyncio.run(tools["execute_steps"](reason="Sign in with the saved account", step=1, runtime=runtime, steps=[{
         "action": "fill_credential", "credential_id": str(credential_id), "field": "password", "element_index": 1,
     }]))
     assert "could not be read" in failed
@@ -387,7 +400,7 @@ def test_credentials_outside_target_allowlist_are_never_offered_or_decrypted(cli
     decrypt = Mock(side_effect=AssertionError("The target host must match before decryption"))
     monkeypatch.setattr(client.service, "_decrypt", decrypt)
     provider = CredentialServiceProvider(client.service, client.user.id, (credential_id,), target_host)
-    assert asyncio.run(provider.list_selected()) == ()
+    assert asyncio.run(provider.list_selected()) == []
     with pytest.raises(CredentialDomainDeniedError, match="not allowed"):
         asyncio.run(provider.resolve(credential_id, target_host))
     decrypt.assert_not_called()
@@ -436,6 +449,6 @@ def test_saved_exact_domains_preserve_www_and_require_explicit_wildcards(client)
     secret = asyncio.run(exact.resolve(credential_id, "www.staging.example.test"))
     assert secret.login == "test-login"
     other = CredentialServiceProvider(client.service, client.user.id, (credential_id,), "staging.example.test")
-    assert asyncio.run(other.list_selected()) == ()
+    assert asyncio.run(other.list_selected()) == []
     with pytest.raises(CredentialDomainDeniedError):
         asyncio.run(other.resolve(credential_id, "staging.example.test"))

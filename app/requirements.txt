@@ -1,9 +1,6 @@
-deepagents>=0.7.25,<0.8
-langgraph>=1.2.15,<2.0
-langchain>=1.4.6,<2.0
+navgent @ git+https://github.com/JimGalvan/Navgent.git@e66a2da1ffb64799a0962b11bcdcf0ba526aa7be
 langchain-core>=1.6.10,<2.0
 langchain-openai>=1.7.2,<2.0
-langchain-quickjs>=0.3.9,<0.4
 playwright>=1.64.0,<2.0
 pydantic>=2.0,<3.0
 python-dotenv>=1.0

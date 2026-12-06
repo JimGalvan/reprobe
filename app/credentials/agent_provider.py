@@ -1,6 +1,8 @@
 import asyncio
 from uuid import UUID
 
+from navgent import CredentialMetadata, CredentialSecret
+
 from app.credentials.domains import matches_allowlist
 from app.credentials.exceptions import (
     CredentialDomainDeniedError,
@@ -8,7 +10,6 @@ from app.credentials.exceptions import (
     CredentialInvalidError,
 )
 from app.credentials.service import CredentialService
-from navgent import CredentialMetadata, CredentialSecret
 
 
 class CredentialServiceProvider:
@@ -24,7 +25,7 @@ class CredentialServiceProvider:
         self._credential_ids = tuple(credential_ids)
         self._target_host = target_host.encode("idna").decode("ascii").lower()
 
-    async def list_selected(self) -> tuple[CredentialMetadata, ...]:
+    async def list_selected(self) -> list[CredentialMetadata]:
         selected = await asyncio.to_thread(
             self._credential_service.require_selected, self._credential_ids, self._user_id
         )
@@ -38,13 +39,13 @@ class CredentialServiceProvider:
             metadata.append(CredentialMetadata(
                 id=item.id,
                 name=item.name,
-                allowed_domains=tuple(item.allowed_domains),
+                allowed_domains=list(item.allowed_domains),
                 login_hint=item.login_hint,
                 is_default=item.is_default,
-                available_fields=tuple(item.available_fields),
-                preferred_verification=tuple(preferred),
+                available_fields=list(item.available_fields),
+                preferred_verification=preferred,
             ))
-        return tuple(metadata)
+        return metadata
 
     async def resolve(self, credential_id: UUID, domain: str) -> CredentialSecret:
         if credential_id not in self._credential_ids:

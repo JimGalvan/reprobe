@@ -45,7 +45,7 @@ READY_LINE = "Listening on"
 ALLOWED_PORTS = "80,443"
 ASSET_PORT = "443"
 # Public, read-only CDNs a target page may load scripts, styles, fonts and images from.
-# Keep in sync with ASSET_HOSTS in navgent/browser/constants.py, which limits what the browser may request from them.
+# Keep in sync with ASSET_HOSTS in app/runs/constants.py, which limits what the browser may request from them.
 ASSET_HOSTS = (
     "cdn.jsdelivr.net",
     "unpkg.com",
